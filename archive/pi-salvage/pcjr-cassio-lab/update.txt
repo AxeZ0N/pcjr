@@ -1,0 +1,249 @@
+Last checkpoint:
+The last checkpoint commit locked cassio as green. There were two updates
+since then, one emergency triage where transport.py was flagging on the first
+'2' rather than arming, the second was edits on the live hardware to try to
+figure out an issue flagging extra bits after CRC and a stray 0 pulse in the
+trailer. Both are still open. Added a --payload command to type verbatim in
+save. Fixtures should be up to date in fixtures/MANIFEST.md. 
+
+The 0x1000 binary file took SO LONG to transfer. Both the Pi and the
+PCjr can handle higher bitrates, but I feel like there has to be 
+other options before I write my own bit bang protocol. Theres's a
+modem pin but I doubt it is any different from the others.
+
+Expected issues:
+The non-standard fixtures indeed broke all the tools, they failed loudly on
+the expected parts. 
+
+protect.raw: content == ascii.raw, Unintelligible, padded with 0xa, size bytes present
+token.raw: content == ascii.raw, Unintelligible, padded with 0xa, size bytes present
+
+Expected content:
+ascii.raw: content = '10 PRINT "Hello world!"\r'
+full*.raw: content == fixtures/full*/full*.bas.
+binary.raw: content == literal 0x1000-byte snapshot of the live screen buffer
+at capture time. Color 16K screen memory starts at &HB800; monochrome 4K
+starts at &HB000. Bytes vary with what is on screen, so payload equality is
+not expected across captures unless the screen is prepared identically.
+empty.raw: content was literally an empty program, i.e. LIST\n returns: ''
+
+cassio inspect fixture/empty/empty.raw shows the excess idle time, 100k uS.
+Gets flagged as 2 block gaps.
+
+Unexpected issues:
+ascii.raw, supposed to be functionally a clone of hi.raw.  Block 0 was abnormal in
+NO SIZE BYTE in header AND no seg+offset, all == 0x0. Block 1 was abnormal in PADDING WITH 0x49. 
+
+empty.raw, No size byte in HEADER (size == 0x0, 0x0), no seg+offset and padded
+with 0x31.
+
+full*.raw family: Pre-triage, had strange extra bit after CRC. Post-triage,
+all expected. Full-2 is two blocks, full-1, full, and full+1 were all 3
+blocks.
+
+binary.raw: used new --payload $'def seg= &hb800\nbsave "BINARY", 0, &h1000'.
+Mystery bit showed up again, even after I adjusted idle_ms and timeout_s - the
+recipie that fixed the full* family.
+
+multi.raw: size bytes not present in header. Block 1 -> n-1 size byte = 0x0,
+final block, size byte = 0xf1, padded with 0x68
+
+
+Stuff to think about:
+Currently, unpadding relies on sum([0x0]) == 0; not compatible with variable
+padding.
+
+*.raw is saved verbatim when --raw flag is included, but unframe can fail.
+Should include that <name>.raw is saved.
+cassio save <NAME> is required even if using --payload, <name> is used to name
+the --raw file, even if -o == '-'.
+
+It's totally possible that the extra bit/byte after the CRC is a legitimate
+GW-BASIC standard inclusion, but I overwhelmingly suspect cassio over the PCjr
+- which as of now has a 0% incident rate not otherwise specified by BIOS. Not
+a single measurement so far (scope ../../pcjr/*, the entire thing)
+has been out of spec with the Tech Ref, and no observed quirks have gone 
+unnamed in the same doc.
+
+I've been piping cassio to check decodes.
+Example:
+`uv run -m cassio unframe -i fixtures/ascii/ascii.raw | uv run -m cassio
+inspect -i -`
+or
+`uv run -m cassio unframe -i fixtures/ascii/ascii.raw | uv run -m cassio
+decode -i -`
+
+Up next: Trying to get fixtures to *.txt
+
+Working:
+empty.raw
+full-2.raw
+ascii.raw
+full-1.raw
+full.raw
+full+1.raw
+multi.raw
+
+Not tried:
+??
+
+Broken:
+binary.raw
+
+Needs cleaning:
+--payload flag + implementation
+blocks.py workaround for: "ValueError: data padding must be all 0x00"
+
+casfile.py workaround for rejects empty.raw: "ValueError: DataBlock cannot be
+empty". Must be able to tell when DataBlock.data is None vs a 0 byte payload.
+
+casfile.py workaround for: "ValueError: record data must end with CR"
+
+casfile.py workaround for: "ValueError: header size does not match payload"
+*NOTE: Did not fire on empty.raw because data block contained 256 bytes of
+padding, literal data size of 0.
+
+blocks.py workaround for: "ValueErrorr: data length byte must be at least 1".
+*NOTE: this blocks inspect as well, because inspect uses from_blocks. My
+suspicion is that the data block len indicator is indeed 1, but it gets -1'ed
+because the spec says the 0x00 byte is included in the payload size, making
+the amount of data carried by block[2] == 0. *Correction: It's actually in
+unpad_data() and the the length byte is actually 0. Don't know if this is from
+the locked down spec or from misunderstanding how multiple blocks work. Won't
+be able to scratch around this because len(data) == -1 will make issues later.
+Not sure if I should manually fix the data bytes so I can look at the files
+easier? I'll commit first if I do that. *UPDATE: I actually can just ignore
+it, because the 0 byte it's reading in reality means 256 bytes of data, or a
+full block.
+
+casfile.py workaround for "ValueError: CasFile must contain exactly 2 blocks"
+In fact, a major overhaul is needed due to the surface area of
+casfile._single_record. I had written it generic, but hi.raw only had 2
+blocks, so it was reduced.
+
+Edited from_blocks in casfile to use multiple records.
+
+Lots and lots of edits. Tweaked stuff until multi block .raw made it to .txt.
+Not cleanly, still a lot of edge cases.
+
+decoding full-1.raw doesn't print the final newline ('\r') in stdout. Tried
+removing the -1 on unpad_data(), upped MAX_DATA_BYTES to 255. There we go.
+Upping the max by one lets unpad subtract one from the max len (0=256 -> 255
+bytes unpadded)
+
+in full.raw, to_txt shows two newlines in console, but shows one single '\r'
+at the end. The only data byte of DataBlock[1] is 0xd: '\r' Not sure where the
+second newline is getting added. Swapping the replace to 'H' shows there are
+indeed two '\r' being replaced at the end of to_txt, not sure where the second
+is from. Printing the raw payload shows two '\r' blocks. There was a mistaken
+.append in from_blocks. Works now.
+
+2026-12-21 cleanup checkpoint:
+Restored the suite to green in 38ac444 after preserving the debugging WIP as
+/tmp/cassio-wip.patch. Removed the exit()/print/H/debug stubs and the 254->255 /
+multi-record workarounds; restored strict unpad_data and single-record CasFile.
+Aligned transport/CLI tests with the committed contract (150/5000/15.0,
+mode ", A", payload=) and added a --payload regression.
+Verification: 177 tests OK (4 skipped), test_roundtrip.sh passes.
+Open: confirm capture defaults on the live box before the next capture; then
+reopen fixture contracts one at a time (fill byte, header size/tokenized
+length, binary chunks). The WIP patch is preserved, not applied.
+
+Recommended Implementation Order:
+- [x] 1. Live-box capture pre-check: confirm transport defaults
+  (glitch_us=150, idle_ms=5000, timeout_s=15.0, mode ", A" vs larger worked
+  values) and recreate the extra-bit-after-CRC / stray-pulse / binary issue
+  before trusting or recapturing fixtures.
+  Progress 2026-12-22: A defaults 4/4 clean; B (longer idle/timeout) 3/4 clean;
+  `fullb2` reproduced the trailing-0 artifact at block 1 trailer
+  (`..., 505, 320` us after 60 one-halves); `ascii` calibration clean. Malformed
+  trailer tails are now ignored with a `RuntimeWarning` naming block/offset
+  (`544c3aa`); `fullb2` unframes to the clean full `.hex` hash. Binary
+  multi-chunk capture was subsequently reproduced and characterized below.
+  Unresolved (not blocking step 1): root cause and reproduction conditions of
+  the intermittent trailer-edge artifact remain unknown (leading extra 0 bit in
+  1/5 binary recaptures, trailing malformed tail in `fullb2`, none in
+  `binre1..4`). Keep treating it as a capture-layer anomaly; do not globally
+  loosen trailer checks.
+  Research notes 2026-12-22 (binary multi-chunk, do not re-derive):
+  - `fixtures/binary/binary.raw` has 2 gap-delimited frames. Frame 0 is a normal
+    1-chunk header frame (`BINARY`, type `0x01` MEMORY, size `0x1000` = 4096,
+    load_offset 0, reserved 0). Captured `load_seg` is `0xB806`; corrected
+    `fixtures/binary/source.bas` says `def seg= &hb800` — old capture's
+    provenance remains unresolved. `binary-recheck.raw` carries `0xB800`,
+    matching the corrected source. Screen memory bases: color 16K at `&HB800`,
+    monochrome 4K at `&HB000`; payload bytes are a literal screen snapshot and
+    vary with display contents.
+  - Frame 1: leader 4097 halves, sync bit `00`, **one** sync byte `0x16`, then
+    **16 consecutive `(256 raw data + 2 CRC)` chunks** (4128 bytes, all 16 CRCs
+    valid), trailer. Post-sync bytes = 1 + 16*258 = 4129; payload = 16*256 =
+    4096, matching header size and screen-buffer bytes (`20 07` / `20 0f`).
+    No per-chunk length byte and no repeated `0x16`; chunks are raw memory.
+  - This is legitimate BIOS behavior, not data corruption:
+    `docs/cassette-io-report.md` §4.4/§5.3/§5.4 gives `[256 data + 2 CRC] × N`
+    per `WRITE_BLOCK` call; BSAVE calls once with CX=4096 -> N=16, while ASCII
+    calls per record -> N=1. Last-chunk padding repeats the last byte per docs
+    (not observed here; 4096 is an exact multiple).
+  - Current `framing.py` assumes N=1 (`PaddedBlock` = one `0x16 + 256 + CRC`
+    per frame); `unframe` fails `DecodeError: non-one half in trailer`.
+    Step 7 needs decode of 1..N chunks plus encode/load grouping (one
+    leader/sync/trailer around all chunks, not 16 frames). `.txt` is ASCII-only;
+    binary needs `.cas`/`.bin` (step 8).
+  - Trailer anomaly in `binary.raw`: after the 16 chunks, 60 halves =
+    `260 us` zero-class half at trailer offset **0**, then 59 one-halves. So
+    dropping it leaves only 59 one-halves and strict DEC-04 first-60 check still
+    fails after multi-chunk support. Compare `a_b_tests/fullb2.raw` seg 1:
+    **61 one-halves then `505, 320`**; bad `320 us` at trailer offset **61**
+    (not 260). Both are isolated single ~zero-class halves at trailer edges;
+    commit `544c3aa` only tolerates malformed **tail** after 60 one-halves, not
+    a leading malformed half. Re-emphasizes step 1 recapture to separate format
+    from intermittent trailer-edge artifact; do not globally raise glitch
+    filter (would prune real 250 us zero halves).
+  - Duration is ~34.3 s total (~23.5 s data frame); expected for 4096 B at
+    cassette bit rate, separate from step 9 speed work.
+  - Scratch recapture (A defaults): `uv run -m cassio save --payload
+    $'def seg= &hb800\nbsave "BINARY", 0, &h1000' --raw /tmp/binary.recheck.raw
+    -o /tmp/binary.recheck.hex --glitch-us 150 --idle-ms 5000 --timeout-s 15.0`
+    (include trailing Enter as needed); check 2 frames, 16 chunks/all CRCs,
+    trailer first halves, and header `load_seg`.
+  - 2026-12-22 `a_b_tests/binary-recheck.raw`: same 2-frame / 16-chunk
+    structure, all 16 CRCs valid, header `load_seg` `0xB800` (matches corrected
+    source), payload 4096 B but different bytes from `binary.raw` (as expected
+    for live screen contents). Trailer is now 62 halves: two valid zero-class
+    halves (`255, 240` us = one extra 0 bit) before a complete 60-one trailer.
+    So it still fails the strict first-60 check, but unlike `binary.raw` a full
+    clean 60-one trailer remains after the anomaly. `a_b_tests/fullb2.raw`'s
+    malformed tail is at the opposite end (after the 60 ones). `unframe` still
+    fails `DecodeError: non-one half in trailer` (N=1 plus leading zero bit).
+  - 2026-12-22 `a_b_tests/binre1..4.raw`: four recaptures with identical screen
+    contents (all four frame-1 payloads byte-identical, SHA-256 `a51c6e92…`).
+    All four are structurally clean: two frames `[8303, 70223]`, header
+    `B800`, all 16 CRCs valid, and canonical 60-one trailers on both frames
+    (no zero halves / no extra bit). The leading extra 0 bit did not reproduce
+    in 4/4 repeats (1 occurrence in 5 captures including `binary-recheck`).
+    `unframe` still fails with `non-one half in trailer` solely because the N=1
+    decoder treats the remaining chunks as trailer; the trailer itself is
+    clean. Candidate trusted binary evidence once multi-chunk framing lands.
+- [x] 2. `save` cleanup: optional NAME, `--mode A|P|token`, `--payload` as a
+  complete command, explicit/derived `--raw`, raw-path reporting, stdout
+  conflict check. (8d4ec1b)
+- [x] 3. Data-block contract: MAX 255 bytes, length 0 = 255, 1 = empty,
+  n = n-1; ignore trailing fill on read; canonical 0x00 fill on write.
+  (66de77c)
+- [x] 4. Multi-record CasFile: 255-byte chaining, strict final record 0-254,
+  empty final terminator for 0/multiples of 255, header size preserved
+  metadata, empty `.txt` payload. (a2b6542)
+- [ ] 5. Lock fixture gates one at a time, smallest to largest:
+  empty -> ascii -> full-2 -> full-1 -> full -> full+1 -> multi; generate
+  `.hex`/`.txt` from validated unframe, recapture full/full+1 (offset 140),
+  update manifest and FIX gates.
+- [ ] 6. Token/protected semantics: resolve tokenized length byte vs header
+  size, add type 0xa0, decide `.cas`/`.bin` opaque artifacts; `.txt` remains
+  ASCII-only.
+- [ ] 7. Binary multi-chunk framing: implement 16-chunk MEMORY frame decode/
+  encode with tests, or document as unsupported; gate on trusted capture.
+- [ ] 8. `.cas` binary container and `.bin`/`.tok`/`.bas`/`.bits` formats
+  after fixture contracts settle (CAS-01).
+- [ ] 9. Transfer speed experiments: baud/framing constants and modem pin;
+  deferred until correctness contracts are locked.
+- [ ] 10. Final docs/format spec/gates pass after implementation lands.

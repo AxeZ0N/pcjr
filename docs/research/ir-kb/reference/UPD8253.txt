@@ -1,0 +1,589 @@
+NEC
+
+NEC Electronics Inc.
+
+Description
+
+The NEC »P08253 contains three independent, pro-
+grammable, multi-model 16-bit counter/timers. It is
+designed as a general purpose device, fully compati-
+ble with the 8080 family. The »PD8253 interfaces
+directly to the buses of the processor as an array of
+1/0 ports.
+
+The pPD8253 can generate accurate time delays under
+the control of system software. The three independent
+16-bit counters can be clocked at rates from DC to
+5 MHz. The system software controls the loading and
+starting of the counters to provide accurate multiple
+time delays. The counter output flags the processor
+at the completion of the time-out cycles.
+
+System overhead is greatly improved by relieving the
+software from the maintenance of timing loops. Some
+other common uses for the wPD8253 in microproc-
+essor based systems are:
+
+Programmabie baud rate generator
+Event counter
+
+Binary rate multiplier
+
+Real time clock
+
+Digital one-shot
+
+Compiex motor controller
+
+Features
+
+1 Three independent 16-bit counters
+{1 Clock rate: DC ta 5 MHz
+
+O Binary count or BCD
+
+O Single +5 V power supply, + 10%
+
+Ordering Information
+
+Part Max Frequeacy
+Number Package Type of Operation
+pPD8253C-2 24-pin plastic DIP 5 MHz
+wPD8253C-5 24-pin plastic DIP 4 MHz
+
+uPD&253
+PROGRAMMABLE
+INTERVAL TIMER
+Pin Configuration
+oO: ab vec
+pg 2 2319 WR
+oss 2219 aD
+oO4 aiff ts
+Des e 2A
+bos 8 Ww Ao
+o47 2 whoeKe
+tts ~ woure
+cLKa Es 18] GATE2
+outa Cj 10 15D cK 1
+GATEO CT] 11 1470 GaTEe1
+GNo C12 1319 ouT1
+83-009810A
+
+Pin Identification
+
+We. Symbot Functlon
+
+18 D7-Dg Three-state data bus
+9,15,18 CLK 0,1,2 Counter clack inputs 0-2
+10,13,17 OUT 0,1,2 Counter outputs 0-2
+11,14,16 GATE 0,1,2 Counter gate inputs 0-2
+12 GND Ground
+
+19,20 AQ, Ai Counter select
+
+21 cs Chip select
+
+22 AD Read counter
+
+23 WR Write command or data
+24 Voc +5 V power supply
+
+8-57
+uPD8253
+
+NEC
+
+Pin Functions
+D7-Dp (Data Bus)
+
+These pins form a three-state, bidirectional data bus
+that interfaces with the BOBOAF/3085 microprocessor
+system.
+
+CLK 0,1,2 (Counter Clock Inputs 0-2)
+
+CLK 0, CLK 1, and CLK 2 input the clock signal for
+counter 0, counter 1, and counter 2, respectively.
+
+OUT 0,1,2 (Counter Outputs 0-2)
+
+OUT 1, OUT 2, and OUT 3 are outputs signals for
+counter 0, counter 1, and counter 2, respectively.
+
+GATE 0,1,2 (Counter Gate Inputs 0-2)
+
+The GATE 0, GATE 1, and GATE 2 inputs gate counter
+Q, counter 1, and counter 2, respectively.
+
+GND (Ground)
+Connection to ground.
+
+Block Diagram
+
+Ao, Az (Counter Select)
+
+These inputs are normally connected to the
+processor's address bus. Their function is to select
+which of the three counters will be operated on, and
+to address the control word register for mode
+selection.
+
+CS (Chip Select)
+
+A low level input to this pin enables the ».PD8253.
+Reading and writing will not occur unless the device
+is selected. This input has no effect on the actual
+operation of the counters.
+
+RD (Read Counter)
+A low level input to this pin instructs the »PD8253 to
+
+send the selected counter value to the processor.
+
+WR (Write Command or Data)
+
+A low level input to this pin Instructs the .PD8253 to
+receive mode information or counter input data from
+the processor.
+
+Voc
++5 V power supply.
+
+pecen-----------~ +--+ - - = - 4
+1 1
+1 '
+1 '
+| t
+I '
+!
+t 1
+D7Do | iy
+! CLOCK 0
+l ~——_
+oaTa COUNTER | _ GATEO
+BUS noo ———
+7 @UFFER outa
+\ T
+{ 1
+i ‘
+\ ft !
+i i
+Il 1
+I 8 H
+Tow l 3 1
+dane 2
+t we = CLOCK +
+TOR i dnp z ——_
+a H Renee a K > COUNTER | GATE |
+1 5 NOY ——————
+t Ay LOGIC z out?
+Ao va
+ao 5 (
+! cs 2 l
+‘ a 4
+1
+i , l
+| (
+| '
+! 1
+1 ELOCK 2
+1 ~
+I CONTROL COUNTER | GATE 2
+( WOH xo 2 -——
+‘ REGISTER our 2
+t '
+i l
+L Poi
+i
+I 1
+LJ ‘
+t t
+PROCESSOR PAOCLSSOR PROCESSOR | HPD8253-5
+ADORESS CONTROL DATA Wi ne ee ee nr 4
+Bus BUS BUS
+
+8-58
+NEC
+
+uPD8253
+
+Functional Description
+
+The three-state, bidirectional data bus buffer
+interfaces the uPD8253 to the 8080AF/8085A micro-
+processor system. Data transfer is according ta the
+input or output instructions executed by the proc-
+essor. The data bus buffer has three basic functions:
+
+« Programming the .PD8253 modes
+* Loading the count registers
+¢ Reading the count values
+
+The read/write logic controls the overall operation of
+the .PD8253 and is governed by inputs received from
+the processor system bus.
+
+When Ao and A; are high level, data from the data bus
+buffer is stored in the control word register. This data
+controls the operational mode of the counters, the
+selection of BCD or binary counting, and the loading
+of the count registers.
+
+Counters 0, 1, and 2 are identical 16-bit down counters
+that are functionally independent, allowing for sepa-
+rate mode configurations and counting operations.
+Each counter can operate in either binary or BCD.
+Gate, input, and output line configurations are deter-
+mined by the operational mode data stored in the con-
+trol word register. System software overhead can be
+reduced by allowing the control word to govern the
+loading of the count data.
+
+It is possible to read the contents of a counter when
+it is operating, without disturbing its operation. The
+following table shows how the counters are manipu-
+lated by input signals to the read/write logic.
+
+Absolute Maximum Ratings
+
+Operating temperature
+
+Orc to +70°C
+—65°C to + 150°C
+-0.5 to +7 valts (1)
+
+Storage temperature
+
+Voltage on any pin
+
+Note:
+(1) With respect to ground.
+
+Comment: Exposing the device to stresses above those listed in
+Absolute Maximum Ratings could cause permanent damage. The
+device is not meant to be operated under conditions outside the
+limits described in the operational sections of this specification.
+Exposure to absolute maximum rating conditions for extended
+periods may affect device reliability
+
+Capacitance
+Ta = 25°C: Vog = GND = OV
+
+Limits Test
+Parameter Symbol Min Typ Max Unit Conditions
+Input capacitance Cy 10 pF f, = 1 MHz
+Input/Output Civ0 20 pF Unmeasured pins
+
+capacitance returned to Vg,
+
+iB Function
+
+DBC Characteristics
+Ta = O°C to +70°C; Veg = +5V + 10%
+
+Limits Test
+Parameter Symbol Min Typ Max Unit Conditions
+Input low voltage Vit -0.5 oa ¥V
+Input high voltage = Vin (1) 2.9 Veo OV
++ 0.5
+Output low voltage = Vo. 0.45 Vo Ip, = 2.2 mA
+Output high voltage Voy 2.4 Vo lpy = —400 pA
+
+Input load current = |i, +10 pA OS Vin < Veo
+
+és WR Ay Suiput Haat (oF £10 pA 0.45 < Vout
+Li) 1 0 0 0 Load counter no. 0 leakage current < Voc
+ty) 1 0 0 1 Load counter no. 1 Voc supply current Ic 140 mA
+
+0 1 it} 1 0 Load counter no. 2 Note:
+
+0 1 0 1 1 Write mode word (1) Viq, 2-2 min for pPDB8253-2,
+
+0 a 1 0 G Read counter no. 0
+
+0 0 1 0 1 Read counter no. 1
+
+0 0 1 1 0 Read counter no. 2
+
+0 0 1 1 1 No-operation, 3-state
+
+1 x x x xX Disable, 3-state
+
+0 1 1. XX No-operation, 3-state
+
+8-59
+uPD8253 NE Cc
+
+AC Characteristics
+Ta = 0°G to +70°C; Veg = +5 V £10%; GND = OV
+
+Limits Limits
+yPD8253-2 »PD8259-5 Test
+Psramoter Symbol Min Max Min Max Unit Conditions
+Read
+Address stable before READ taR 30 0 ns
+Address hold time for READ tra 0 6 as
+READ pulse width trR 200 250 ns
+Data delay trom READ tro 440 170 ns CL = 150 pF
+READ to data floating tor 10 85 25 100 ns Cy = 150 pF
+Recovery time between READS tay 200 1000 ns
+Write
+Address stable before WRITE taw i 0 ns
+Addrass hold time for WRITE TWA 0 0 ns
+WRITE pulse width tww 160 250 ns
+Data set up time for WRITE tow 130 150 ns
+Data hold time for WRITE two 0 0 ns
+Recovery time between WRITES try 200 4000 ns
+Clock and Gate Timing
+Clock period toLk 200 250 oc ns
+High pulse width tH 80 160 ns
+Low pulse width tpwe 80 90 ns
+Gale pulse width high tew 120 150 ns
+Gate set up time to clock t tgs 70 100 ns
+Gate hold time after clock t teu 50 80 ns
+Low gate width te. 120 100 ns
+Output delay from Ciock + ton 250 300 ns C_ = 150 pF
+Qutput delay from gate tone 250 300 ns Cy, = 150 pF
+Note:
+(1) AC timing measured at Von = 2.0 V; VoL = 08 V.
+Timing Waveforms Write Timing
+AC Test Conditions
+Ay. Ag. CS
+. ° Kis a a DATA BUS = —
+
+be tow == wo}
+
+Read Timing WA Laon
+AW
+
+*1A0.c8_ OM K
+pal yuna Read and Write Timing
+RO RR _
+—tro| tore TBWR tay
+DATA BUS HIGH IMPEDANCE VALIO. [HIGH IMPEDANCE
+
+NE Cc uPD8253
+
+Timing Waveforms (cont)
+
+Clock and Gate Timing
+
+tPWH’ PAE | ICLK ——e (G5. bn
+i tos] be : j + ‘GH
+GATE fA
+tew
+1GH-= Tt be tL too
+QUTPUT O
+tong
+Programming the .PD8253 SC — Select Counter
+The programmer can select any of the six operational St, Soy
+MODES for the counters using system software. In- 0 0 Select counter 0
+dividual counter programming is accomplished by 0 1 Select counter 1
+loading the CONTROL WORD REGISTER with the ap- 1 0 Select counter 2
+propriate control word data (Ag, Ay = 11). -
+1 1 Invalid
+Control Word Format
+BCD
+Dy Og Ds oy Dy D, D, Dp - :
+SCy SCy RLy Rig Mp My Mo ECD 0 Binary counter, 16-bits
+1 BCD counter, 4-decades
+RL — Read/Load
+Rl, Aly M-Mode
+0 0 Counter latching operation M2 My Mo
+1 0 Read/toad most significant byte only 0 o 0 | Made 0
+0 1 Read/Load least significant byte only a 8 1__| Mode 4
+1 1 Read/Load least significant byte first, then x u 0 Mode 2
+most significant byte x 1 1 Made 3
+1 0 0 Mode 4
+1 0 1 Mode 5
+
+8-61
+uPD8253
+
+NEC
+
+Operational Modes
+
+Each of the three counters can be individually pro-
+grammed with different operating MODES by ap-
+propriately formatted control words. The following is
+a summary of the MODE operations.
+
+Mode 0: Interrupt on Terminal Count
+
+The initial MODE set operation forces the OUTPUT
+low. When the specified counter is loaded with the
+count value, it will begin counting. The QUTPUT will
+
+Mode 0: Interrupt on Terminal Count
+
+ramain low until the terminal count sets it high. It will
+remain in the high state until the trailing edge of the
+second WR pulse loads in COUNT data. If data is load-
+ed during the counting process, the first WR stops the
+count. Counting starts with the new count data trig-
+gered by the falling clock edge after the second WR.
+If a GATE pulse is asserted while counting, the count
+is terminated for the duration of GATE. The falling
+edge of CLK following the removal of GATE restarts
+counting from the terminated point.
+
+Output
+
+WR,
+
+Gate
+
+Output OF
+
+83-0006 118
+
+N’ KE Cc uPD8253
+
+Mode 1: Programmable One-Shot
+
+The OUTPUT is set low by the falling edge of CLOCK
+following the trailing edge of GATE. The OUTPUT is
+set high again at the terminal count. The output pulse
+is not affected if new count data is loaded while the
+OUTPUT is low. The new data will be loaded on the
+rising edge of the next trigger pulse. The assertion of
+a trigger pulse while OUTPUT is low, resets and retrig-
+gers the one-shot. The OUTPUT will remain low for the
+full count value after the rising edge of TRIGGER.
+
+Mode 1: Programmable One-Shot
+
+Gate (Trigger)
+
+Output 1
+
+Gate (Trigger} fo LJ
+
+83-0096128
+
+8-63
+uPD8253 NE Cc
+
+Mode 2: Rate Generator
+
+The RATE GENERATOR is a variable modulus
+counter. The OUTPUT goes low for one full CLOCK
+period as shown in the following timing diagram. The
+count data sets the time between OUTPUT pulses. If
+the count register is reloaded between output pulses
+the present period will not be affected. The subse-
+quent period will reflect the new value. The OUTPUT
+will remain high for the duration of the asserted GATE
+input. Normal operation resumes on the falling
+CLOCK edge following the rising edge of GATE.
+
+Mode 2: Rate Generator
+
+CLK FLUL UU ULI LU UU LI ux
+
+WR
+
+WAR
+
+Gate (Reset) rr ee
+Output | [
+
+83-0096138
+
+8-64
+NE Cc uPD8253
+
+Mode 3: Square Wave Generator
+
+MODE 3 resembles MODE 2 except the OUTPUT will
+be high for half of the count and low for the other half
+(for even values of data). For odd values of count data
+the OUTPUT. Put will be high one clock cycle longer
+than when it is low (High Period —-> “+1 clock
+cycies; Low Period —-» -“>1 clock periods, where N
+is the decimal value of count data). If the count
+register is reloaded with a new value during counting,
+the new value will be reflected immediately after the
+output transition of the current count.
+
+The OUTPUT will be held in the high state while GATE
+is asserted. Counting will start from the full count
+data after the GATE has been removed.
+
+Mode 3: Square Wave Generator
+
+CLK JLULULIL LULU LU LILI LI LSI LS.
+
+0%) 2 oa 2 04) 2 oa) 2 oy 2 044) 2 os)
+
+ots) 4 2 O15) 2 05) 4 2 OS) 2 O(5) 4 2
+
+Gate (Reset) |
+
+(4) 2 4 2 4) 2 ofa) 2 a) 2 m4)
+
+Output (n = 4) — | f Lf | Jf
+
+83-003614B
+
+8-65
+uPD8253
+
+NEC
+
+Mode 4: Software Triggered Strobe
+
+The OUTPUT goes high when MODE 4 is set, and
+counting begins after the second byte of data has
+been loaded. When the terminal count is reached, the
+OUTPUT will pulse low for one clock period. Changes
+in count data are reflected in the OUTPUT as soon as
+the new data has been loaded into the count registers.
+During the loading of new data, the OUTPUT is held
+high and counting is inhibited.
+
+The OUTPUT is held high for the duration of GATE.
+The counters are reset and counting begins from the
+full data value after GATE is removed.
+
+Mode 4: Software Triggered Strobe
+
+WRa
+n=4
+4 2
+Oviput 2
+WRh
+n=4
+
+os | -
+
+Output
+
+63 0036158
+
+8-66
+NEC pPD8253
+
+Mode 5: Hardware Triggered Strobe
+
+Loading MODE § sets OUTPUT high. Counting begins
+when count data is loaded and GATE goes high. After
+terminal count is reached, the OUTPUT wilt pulse low
+for one clock period. Subsequent trigger pulses wiil
+restart the counting sequence with the OUTPUT puls-
+ing low on termina! count following the last rising
+edge of the trigger input. (Reference the bottom half
+of the timing diagram.)
+
+Mode 5: Hardware Triggered Strobe
+
+Output
+
+owe f L_
+
+Output
+
+83-003616B
+
+8-67

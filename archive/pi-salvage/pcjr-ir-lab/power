@@ -1,0 +1,40 @@
+#!/usr/bin/bash
+
+help(){
+	echo "Usage: ./power on|off"
+}
+
+declare -A OFF_CODES=([pcjr]="3093922" [screen]="3093921")
+declare -A ON_CODES=([pcjr]="3093930" [screen]="3093929")
+
+ON(){
+	echo "Priming"
+	python3 /home/k/rpi-rf/scripts/rpi-rf_send -g 3 -p 149 -t 1 -l 24 -r 25 "${ON_CODES[$1]}"
+	echo "Sending signal"
+	python3 /home/k/rpi-rf/scripts/rpi-rf_send -g 3 -p 149 -t 1 -l 24 -r 25 "${ON_CODES[$1]}"
+}
+
+OFF(){
+	echo "Priming"
+	python3 /home/k/rpi-rf/scripts/rpi-rf_send -g 3 -p 149 -t 1 -l 24 -r 25 "${OFF_CODES[$1]}"
+	echo "Sending signal"
+	python3 /home/k/rpi-rf/scripts/rpi-rf_send -g 3 -p 149 -t 1 -l 24 -r 25 "${OFF_CODES[$1]}"
+}
+
+TEST(){
+	echo "Priming"
+	python3 /home/k/rpi-rf/scripts/rpi-rf_send -g 3 -p 149 -t 1 -l 24 -r 25 "$1"
+	echo "Sending signal"
+	python3 /home/k/rpi-rf/scripts/rpi-rf_send -g 3 -p 149 -t 1 -l 24 -r 25 "$1"
+}
+
+if [ $# -eq 0 ]; then 
+	help
+fi
+
+case "$1" in
+	on)		shift; ON "$@"	;;
+	off)	shift; OFF "$@" ;;
+	test)	shift; TEST "$@" ;;
+	*)		help ;;	
+esac

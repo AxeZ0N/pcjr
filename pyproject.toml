@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pcjr"
+version = "0.1.0"
+description = "IBM PCjr host-side hardware tooling: IR keyboard, cassette FSK, waveform backends"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "AxeZ0N" }]
+requires-python = ">=3.11"
+dependencies = [
+    "bitstring>=5.0",
+    "construct>=2.10",
+    "pigpio>=1.78",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+pcjr-cassio = "pcjr.cli:main"
+pcjr-ir = "pcjr.apps.ir:main"
+
+[tool.setuptools.packages.find]
+include = ["pcjr*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

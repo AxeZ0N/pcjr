@@ -1,0 +1,27 @@
+# DENSETRAIN - loaded pulse-train probe (12 bursts, 24 edges)
+# Contract: {"id":"DENSETRAIN","source":"densetrain_battery.txt",
+#  "expected":{"return":"RETURNED OK","ed":"24 clean, fewer iff fusing",
+#  "H":"flat ~230us (550ct), no >10% sag","L_min":"deliverable"},
+#  "regression":"AGCPROBE.BAS (AGC1) + CH0CAL ASM","recovery":"cold_power_cycle"}
+#
+# No spaces after commas. Each line: lead=0, 12 bursts W=62us,
+# 11 inter-burst gaps of S, trailing 5000. Clean edges = 24.
+# Run: python3 pycjr.py --run_test densetrain_battery.txt --battery 2
+
+densetrain_s260,0,62,260,62,260,62,260,62,260,62,260,62,260,62,260,62,260,62,260,62,260,62,260,62,5000
+
+densetrain_s240,0,62,240,62,240,62,240,62,240,62,240,62,240,62,240,62,240,62,240,62,240,62,240,62,5000
+
+densetrain_s230,0,62,230,62,230,62,230,62,230,62,230,62,230,62,230,62,230,62,230,62,230,62,230,62,5000
+
+densetrain_s220,0,62,220,62,220,62,220,62,220,62,220,62,220,62,220,62,220,62,220,62,220,62,220,62,5000
+
+densetrain_s200,0,62,200,62,200,62,200,62,200,62,200,62,200,62,200,62,200,62,200,62,200,62,200,62,5000
+
+densetrain_s180,0,62,180,62,180,62,180,62,180,62,180,62,180,62,180,62,180,62,180,62,180,62,180,62,5000
+
+densetrain_s170,0,62,170,62,170,62,170,62,170,62,170,62,170,62,170,62,170,62,170,62,170,62,170,62,5000
+
+densetrain_s160,0,62,160,62,160,62,160,62,160,62,160,62,160,62,160,62,160,62,160,62,160,62,160,62,5000
+
+
