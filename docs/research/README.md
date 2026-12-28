@@ -13,6 +13,8 @@ Harvested from the `pcjr-cassio-lab` line of work.
   report (read and write directions).
 - `cassette-source-directory.md` — bibliography/source index.
 - `cassette-trailer-deep-dive.md` — trailer/header deep-dive.
+- `pcjr-screen-buffer.md` — display RAM layout, scan behavior, and BLOAD
+  implications; includes the open hardware audit checklist.
 - `facts.md` — running fact ledger with provenance tags.
 - `ROADMAP.md` — remaining cassette research milestones.
 - `fixtures-MANIFEST.md`, `fixtures-README.md` — fixture corpus notes.
