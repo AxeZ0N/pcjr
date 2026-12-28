@@ -48,150 +48,137 @@ def _to_gpio_pulses(
     ]
 
 
-def _build_wave(
-    pi: pigpio.pi,
-    tx_pin: int,
-    pulses: list[tuple[int, int]],
-) -> int:
-    """Upload pulses as a pigpio waveform; return wave id."""
-    gpio_pulses = _to_gpio_pulses(tx_pin, pulses)
-    logger.info(
-        "wave: uploading %d pulse(s) on GPIO%d", len(gpio_pulses), tx_pin
-    )
-    logger.debug(
-        "_build_wave add tx_pin=%d pulses=%d", tx_pin, len(gpio_pulses)
-    )
-    added = pi.wave_add_generic(gpio_pulses)
-    logger.debug("_build_wave wave_add_generic -> %r", added)
-    wave_id = pi.wave_create()
-    logger.info("wave: created id=%d", wave_id)
-    logger.debug("_build_wave wave_create -> %d", wave_id)
-    return wave_id
-
-
-def _encode_chain_loop(wave_id: int, count: int) -> list[int]:
-    """Build chain bytes repeating wave_id count times."""
-    if not 1 <= count <= 0xFFFF:
-        raise ValueError("count must be 1..65535")
-    lo, hi = count & 0xFF, count >> 8
-    chain = [255, 0, wave_id, 255, 1, lo, hi]
-    logger.debug(
-        "_encode_chain_loop wave_id=%d count=%d chain=%s",
-        wave_id, count, chain,
-    )
-    return chain
-
-
 class WaveManager:
-    """Chunk pulses into pigpio waves and play them as one burst."""
+    """Stream pulse runs through two reusable padded pigpio waves."""
 
     def __init__(self, pi: pigpio.pi, tx_pin: int) -> None:
-        """Hold the pigpio handle, pulse buffer, and wave ids."""
+        """Hold the pigpio handle and queued pulse runs."""
         self.pi = pi
         self.tx_pin = tx_pin
-        self._buffer: list[tuple[int, int]] = []
-        self._chain: list[int] = []
-        self._wave_ids: list[int] = []
-
-    def _wave(self, pulses: list[tuple[int, int]]) -> int:
-        logger.debug(
-            "WaveManager._wave tx_pin=%d pulses=%d buffered_ids=%d",
-            self.tx_pin, len(pulses), len(self._wave_ids),
-        )
-        wave_id = _build_wave(self.pi, self.tx_pin, pulses)
-        self._wave_ids.append(wave_id)
-        logger.debug("WaveManager._wave id=%d", wave_id)
-        return wave_id
+        self._runs: list[tuple[list[tuple[int, int]], int]] = []
 
     def add(self, pulses: Iterable[tuple[int, int]]) -> None:
-        """Append pulses; flush full waves at MAX_WAVE_PULSES."""
-        before = len(self._buffer)
-        self._buffer.extend(pulses)
-        logger.debug(
-            "WaveManager.add incoming=%d buffered=%d",
-            len(self._buffer) - before, len(self._buffer),
-        )
-        while len(self._buffer) >= MAX_WAVE_PULSES:
-            chunk = self._buffer[:MAX_WAVE_PULSES]
-            del self._buffer[:MAX_WAVE_PULSES]
-            logger.debug(
-                "WaveManager.add flush chunk=%d remaining=%d",
-                len(chunk), len(self._buffer),
-            )
-            self._chain.append(self._wave(chunk))
-            logger.debug("WaveManager.add chain=%s", self._chain)
+        """Queue pulses without allocating pigpio waves."""
+        self._runs.append((list(pulses), 1))
 
     def add_loop(
         self,
         pulses: Iterable[tuple[int, int]],
         count: int,
     ) -> None:
-        """Add one repeated wave after flushing buffered pulses."""
+        """Queue a pulse run repeated count times."""
         if not 1 <= count <= 0xFFFF:
             raise ValueError("count must be 1..65535")
+        self._runs.append((list(pulses), count))
 
-        if self._buffer:
-            logger.debug(
-                "WaveManager.add_loop flush buffered=%d",
-                len(self._buffer),
-            )
-            self._chain.append(self._wave(self._buffer))
-            self._buffer = []
+    def _iter_pulses(self) -> Iterator[tuple[int, int]]:
+        for pulses, count in self._runs:
+            for _ in range(count):
+                yield from pulses
 
-        pulse_list = list(pulses)
-        logger.debug(
-            "WaveManager.add_loop pulses=%d count=%d",
-            len(pulse_list), count,
+    def _iter_chunks(
+        self, size: int
+    ) -> Iterator[list[tuple[int, int]]]:
+        chunk: list[tuple[int, int]] = []
+        for pulse in self._iter_pulses():
+            chunk.append(pulse)
+            if len(chunk) == size:
+                yield chunk
+                chunk = []
+        if chunk:
+            yield chunk
+
+    def _chunk_size(self) -> int:
+        max_pulses = self.pi.wave_get_max_pulses()
+        max_cbs = self.pi.wave_get_max_cbs()
+        size = min(MAX_WAVE_PULSES, max_pulses, max_cbs // 2)
+        if size < 1:
+            raise RuntimeError("pigpio has no room for a playback wave")
+        return size
+
+    def _create_wave(self, pulses: list[tuple[int, int]]) -> int:
+        gpio_pulses = _to_gpio_pulses(self.tx_pin, pulses)
+        logger.info(
+            "wave: uploading %d pulse(s) on GPIO%d",
+            len(gpio_pulses), self.tx_pin,
         )
-        wave_id = self._wave(pulse_list)
-        self._chain.extend(_encode_chain_loop(wave_id, count))
-        logger.debug(
-            "WaveManager.add_loop wave_id=%d chain=%s",
-            wave_id, self._chain,
-        )
+        try:
+            self.pi.wave_add_generic(gpio_pulses)
+            wave_id = self.pi.wave_create_and_pad(50)
+        except Exception:
+            self.pi.wave_add_new()
+            raise
+        logger.info("wave: created padded id=%d", wave_id)
+        return wave_id
+
+    def _send(self, wave_id: int, mode: int) -> None:
+        logger.debug("wave: send id=%d mode=%d", wave_id, mode)
+        self.pi.wave_send_using_mode(wave_id, mode)
+
+    def _wait_for_handoff(self, previous: int) -> None:
+        while self.pi.wave_tx_at() == previous:
+            sleep(0.001)
+
+    def _delete(self, wave_id: int) -> None:
+        logger.debug("wave: delete id=%d", wave_id)
+        self.pi.wave_delete(wave_id)
 
     def finish(self) -> None:
-        """Play chain, wait for completion, free wave ids."""
-        if self._buffer:
-            logger.debug(
-                "WaveManager.finish flush buffered=%d",
-                len(self._buffer),
-            )
-            self._chain.append(self._wave(self._buffer))
-            self._buffer = []
-        if not self._chain:
-            logger.debug("WaveManager.finish empty chain")
+        """Stream all queued pulses, wait for completion, free wave ids."""
+        chunks = self._iter_chunks(self._chunk_size())
+        first = next(chunks, None)
+        if first is None:
+            self._runs = []
             return
 
+        owned: list[int] = []
+        started = False
+        failed = True
         try:
-            logger.info(
-                "wave: playing chain of %d wave(s)", len(self._wave_ids)
-            )
-            logger.debug(
-                "WaveManager.finish wave_chain chain=%s wave_ids=%s "
-                "connected=%s",
-                self._chain, self._wave_ids,
-                getattr(self.pi, "connected", None),
-            )
-            rc = self.pi.wave_chain(self._chain)
-            logger.info("wave: wave_chain -> %r", rc)
-            logger.debug("WaveManager.finish wave_chain -> %r", rc)
-            polls = 0
-            while self.pi.wave_tx_busy():
-                polls += 1
-                sleep(0.001)
-            logger.info("wave: playback complete")
-            logger.debug("WaveManager.finish tx done polls=%d", polls)
-        finally:
-            for wave_id in self._wave_ids:
-                logger.debug("WaveManager.finish wave_delete %d", wave_id)
-                rc = self.pi.wave_delete(wave_id)
-                logger.debug(
-                    "WaveManager.finish wave_delete %d -> %r", wave_id, rc
+            current = self._create_wave(first)
+            owned.append(current)
+            following = next(chunks, None)
+
+            if following is None:
+                self._send(current, pigpio.WAVE_MODE_ONE_SHOT)
+                started = True
+            else:
+                following_id = self._create_wave(following)
+                owned.append(following_id)
+                self._send(current, pigpio.WAVE_MODE_ONE_SHOT)
+                started = True
+                self._send(
+                    following_id, pigpio.WAVE_MODE_ONE_SHOT_SYNC
                 )
-            self._buffer = []
-            self._chain = []
-            self._wave_ids = []
+                self._wait_for_handoff(current)
+                self._delete(current)
+                owned.remove(current)
+                current = following_id
+
+                while True:
+                    following = next(chunks, None)
+                    if following is None:
+                        break
+                    following_id = self._create_wave(following)
+                    owned.append(following_id)
+                    self._send(
+                        following_id, pigpio.WAVE_MODE_ONE_SHOT_SYNC
+                    )
+                    self._wait_for_handoff(current)
+                    self._delete(current)
+                    owned.remove(current)
+                    current = following_id
+
+            while self.pi.wave_tx_busy():
+                sleep(0.001)
+            failed = False
+        finally:
+            if failed and started:
+                self.pi.wave_tx_stop()
+            for wave_id in list(owned):
+                self._delete(wave_id)
+                owned.remove(wave_id)
+            self._runs = []
 
 
 def play_pulses_once(

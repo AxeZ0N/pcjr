@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pigpio
 import pytest
 from bitstring import Bits
 
@@ -29,11 +30,7 @@ from pcjr.cassette.modem import (
     edges_to_bits,
 )
 from pcjr.cli import _save_prompt, build_parser, main
-from pcjr.waveform.pigpio_backend import (
-    MAX_WAVE_PULSES,
-    WaveManager,
-    _encode_chain_loop,
-)
+from pcjr.waveform.pigpio_backend import MAX_WAVE_PULSES, WaveManager
 from pcjr.waveform.raw import raw_ticks_to_deltas
 
 
@@ -48,22 +45,45 @@ class _FakePi:
         self.added = []
         self.chain = None
         self.deleted = []
+        self.tx_wave = None
         self._next_id = 3
 
     def wave_add_generic(self, pulses) -> int:
         self.added.append(list(pulses))
         return len(pulses)
 
+    def wave_add_new(self) -> None:
+        pass
+
     def wave_create(self) -> int:
         wave_id = self._next_id
         self._next_id += 1
         return wave_id
 
+    def wave_create_and_pad(self, percent) -> int:
+        return self.wave_create()
+
+    def wave_get_max_cbs(self) -> int:
+        return 25016
+
+    def wave_get_max_pulses(self) -> int:
+        return 12000
+
+    def wave_send_using_mode(self, wave_id, mode) -> int:
+        self.tx_wave = wave_id
+        return 0
+
     def wave_chain(self, chain) -> None:
         self.chain = list(chain)
 
+    def wave_tx_at(self) -> int:
+        return self.tx_wave if self.tx_wave is not None else pigpio.NO_TX_WAVE
+
     def wave_tx_busy(self) -> int:
         return 0
+
+    def wave_tx_stop(self) -> None:
+        self.tx_wave = None
 
     def wave_delete(self, wave_id) -> None:
         self.deleted.append(wave_id)
@@ -265,7 +285,7 @@ def test_radio_fsk_roundtrip() -> None:
 
 
 def test_wave_manager_chunking() -> None:
-    """Chunk waves, encode loops, and free wave ids."""
+    """Chunk waves and free wave ids without allocating during add."""
     assert MAX_WAVE_PULSES * 12 < 1 << 16
     pi = _FakePi()
     manager = WaveManager(pi, tx_pin=5)
@@ -274,14 +294,12 @@ def test_wave_manager_chunking() -> None:
         for i in range(MAX_WAVE_PULSES + 1)
     ]
     manager.add(pulses)
-    assert len(pi.added) == 1
-    assert len(pi.added[0]) == MAX_WAVE_PULSES
+    assert pi.added == []
     manager.finish()
 
     assert [len(wave) for wave in pi.added] == [
         MAX_WAVE_PULSES, 1,
     ]
-    assert pi.chain == [3, 4]
     assert pi.deleted == [3, 4]
     first = pi.added[0][0]
     assert (first.gpio_on, first.gpio_off, first.delay) == (
@@ -297,21 +315,17 @@ def test_wave_manager_chunking() -> None:
     manager.add_loop([(1, 500), (0, 500)], 30)
     manager.finish()
 
-    assert pi.chain == [
-        255, 0, 3, 255, 1, 0, 8,
-        4,
-        255, 0, 5, 255, 1, 30, 0,
-    ]
-    assert pi.deleted == [3, 4, 5]
+    assert [len(wave) for wave in pi.added] == [4000, 158]
+    assert pi.deleted == [3, 4]
 
     pi = _FakePi()
     WaveManager(pi, tx_pin=5).finish()
-    assert pi.chain is None
+    assert pi.added == []
     assert pi.deleted == []
 
 
 def test_wave_manager_splits_two_block_segment() -> None:
-    """Two-block segment splits 8274 core pulses below pigpio's wave limit."""
+    """Two-block segment streams as bounded waves with expanded loops."""
     pi = _FakePi()
     manager = WaveManager(pi, tx_pin=4)
     ones = [(1, 500), (0, 500)]
@@ -320,28 +334,9 @@ def test_wave_manager_splits_two_block_segment() -> None:
     manager.add_loop(ones, 30)
     manager.finish()
 
-    assert [len(wave) for wave in pi.added] == [2, 4000, 4000, 274, 2]
+    assert [len(wave) for wave in pi.added] == [4000, 4000, 4000, 430]
     assert all(len(wave) * 12 < 1 << 16 for wave in pi.added)
-    assert pi.chain == [
-        255, 0, 3, 255, 1, 0, 8,
-        4, 5, 6,
-        255, 0, 7, 255, 1, 30, 0,
-    ]
-    assert pi.deleted == [3, 4, 5, 6, 7]
-
-
-def test_encode_chain_loop() -> None:
-    """_encode_chain_loop emits a chain repeating the wave the given count."""
-    assert _encode_chain_loop(7, 3) == [255, 0, 7, 255, 1, 3, 0]
-    assert _encode_chain_loop(7, 1) == [255, 0, 7, 255, 1, 1, 0]
-    assert _encode_chain_loop(12, 300) == [255, 0, 12, 255, 1, 44, 1]
-    assert _encode_chain_loop(9, 0xFFFF) == [
-        255, 0, 9, 255, 1, 255, 255,
-    ]
-
-    for count in (0, -1, 0x10000):
-        with pytest.raises(ValueError):
-            _encode_chain_loop(1, count)
+    assert pi.deleted == [3, 4, 5, 6]
 
 
 def test_end_to_end_pipeline() -> None:
