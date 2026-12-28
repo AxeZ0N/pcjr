@@ -61,15 +61,12 @@ def _build_wave(
     logger.debug(
         "_build_wave add tx_pin=%d pulses=%d", tx_pin, len(gpio_pulses)
     )
-    # This part needs to be a generator, or a closure
-    def wrapper():
-        added = pi.wave_add_generic(gpio_pulses)
-        logger.debug("_build_wave wave_add_generic -> %r", added)
-        wave_id = pi.wave_create()
-        logger.info("wave: created id=%d", wave_id)
-        logger.debug("_build_wave wave_create -> %d", wave_id)
-        return wave_id
-    return wrapper
+    added = pi.wave_add_generic(gpio_pulses)
+    logger.debug("_build_wave wave_add_generic -> %r", added)
+    wave_id = pi.wave_create()
+    logger.info("wave: created id=%d", wave_id)
+    logger.debug("_build_wave wave_create -> %d", wave_id)
+    return wave_id
 
 
 def _encode_chain_loop(wave_id: int, count: int) -> list[int]:
@@ -121,8 +118,6 @@ class WaveManager:
                 "WaveManager.add flush chunk=%d remaining=%d",
                 len(chunk), len(self._buffer),
             )
-
-            # Don't create wave here
             self._chain.append(self._wave(chunk))
             logger.debug("WaveManager.add chain=%s", self._chain)
 
@@ -148,8 +143,6 @@ class WaveManager:
             "WaveManager.add_loop pulses=%d count=%d",
             len(pulse_list), count,
         )
-
-        # Don't create wave here
         wave_id = self._wave(pulse_list)
         self._chain.extend(_encode_chain_loop(wave_id, count))
         logger.debug(
@@ -180,24 +173,13 @@ class WaveManager:
                 self._chain, self._wave_ids,
                 getattr(self.pi, "connected", None),
             )
-
-            # Waves need to be created and deleted HERE
-            # OR could convert this whole class to generators
-            # call one per wave
-            for wave_id in self._chain:
-                rc = pi.wave_chain(wave())
-                logger.info("wave: wave_chain -> %r", rc)
-
-                polls = 0
-                while self.pi.wave_tx_busy():
-                    polls += 1
-                    sleep(0.001)
-
-                rc = self.pi.wave_delete(wave_id)
-                logger.debug(
-                    "WaveManager.finish wave_delete %d -> %r", wave_id, rc
-                )
+            rc = self.pi.wave_chain(self._chain)
+            logger.info("wave: wave_chain -> %r", rc)
             logger.debug("WaveManager.finish wave_chain -> %r", rc)
+            polls = 0
+            while self.pi.wave_tx_busy():
+                polls += 1
+                sleep(0.001)
             logger.info("wave: playback complete")
             logger.debug("WaveManager.finish tx done polls=%d", polls)
         finally:
