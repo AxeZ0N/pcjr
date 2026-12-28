@@ -54,7 +54,11 @@ Cassette tools (installed as `pcjr-cassio`):
 ```bash
 pcjr-cassio save --help       # live capture or replay a .raw tick log
 pcjr-cassio load --help       # encode a BASIC file to FSK blocks
+pcjr-cassio load SCREEN.BIN --binary --seg B800 --offset 0
 ```
+
+`--binary` sends a memory image with `BLOAD`. `--seg` is hexadecimal and
+`--offset` is decimal; both are required with `--binary`.
 
 A quick raw-capture summary is available in Python:
 

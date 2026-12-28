@@ -28,6 +28,27 @@ def _configure_logging(debug: bool) -> None:
     )
 
 
+def _parse_hex_segment(text: str) -> int:
+    """Parse a hexadecimal 16-bit segment, with optional 0x prefix."""
+    digits = text[2:] if text[:2].lower() == "0x" else text
+    if not digits or any(ch not in "0123456789abcdefABCDEF" for ch in digits):
+        raise argparse.ArgumentTypeError("expected hexadecimal 0..FFFF")
+    value = int(digits, 16)
+    if value > 0xFFFF:
+        raise argparse.ArgumentTypeError("expected hexadecimal 0..FFFF")
+    return value
+
+
+def _parse_decimal_offset(text: str) -> int:
+    """Parse a decimal 16-bit offset."""
+    if not text or any(ch not in "0123456789" for ch in text):
+        raise argparse.ArgumentTypeError("expected decimal 0..65535")
+    value = int(text, 10)
+    if value > 0xFFFF:
+        raise argparse.ArgumentTypeError("expected decimal 0..65535")
+    return value
+
+
 class _FullHelpParser(argparse.ArgumentParser):
     """Include subcommand options in help and print help on errors."""
 
@@ -120,13 +141,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="transmit a file to the cassette port",
         description=(
             "Encode a file as cassette audio and transmit it to the PCjr "
-            "after issuing the BASIC LOAD prompt."
+            "after issuing the matching BASIC LOAD or BLOAD command."
         ),
     )
     load.add_argument("input", metavar="FILE", help="file to transmit")
     load.add_argument(
         "--binary", action="store_true",
-        help="transmit using the binary block format instead of ASCII",
+        help=(
+            "transmit a memory image with BLOAD instead of an ASCII file "
+            "(requires --seg and --offset)"
+        ),
+    )
+    load.add_argument(
+        "--seg", type=_parse_hex_segment, default=None, metavar="HEX",
+        help="BLOAD segment in hexadecimal, 0..FFFF (0x prefix optional)",
+    )
+    load.add_argument(
+        "--offset", type=_parse_decimal_offset, default=None, metavar="DEC",
+        help="BLOAD offset in decimal, 0..65535",
     )
     load.add_argument(
         "--name", default=None, metavar="NAME",
@@ -169,6 +201,12 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error("save NAME cannot be combined with --payload")
             if args.name is None and args.payload is None:
                 parser.error("live save requires NAME or --payload")
+    else:
+        if args.binary:
+            if args.seg is None or args.offset is None:
+                parser.error("load --binary requires --seg and --offset")
+        elif args.seg is not None or args.offset is not None:
+            parser.error("--seg and --offset require --binary")
 
     try:
         if args.command == "save":

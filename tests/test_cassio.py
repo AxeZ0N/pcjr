@@ -30,6 +30,7 @@ from pcjr.cassette.modem import (
     edges_to_bits,
 )
 from pcjr.cli import _save_prompt, build_parser, main
+from pcjr.session import _load_prompt, open_tx_sink
 from pcjr.waveform.pigpio_backend import MAX_WAVE_PULSES, WaveManager
 from pcjr.waveform.raw import raw_ticks_to_deltas
 
@@ -460,7 +461,7 @@ def test_cli_help_includes_subcommand_options(capsys) -> None:
     assert "pcjr-cassio load:" in out
     for option in (
         "--output", "--payload", "--mode", "--timeout", "--rx-pin",
-        "--binary", "--name", "--tx-pin", "--debug",
+        "--binary", "--seg", "--offset", "--name", "--tx-pin", "--debug",
     ):
         assert option in out
 
@@ -477,7 +478,32 @@ def test_cli_help_includes_subcommand_options(capsys) -> None:
         (
             ["load"],
             "required: FILE",
-            ("--binary", "--name", "--tx-pin"),
+            ("--binary", "--seg", "--offset", "--name", "--tx-pin"),
+        ),
+        (
+            ["load", "in.bin", "--binary"],
+            "load --binary requires --seg and --offset",
+            ("--binary", "--seg", "--offset"),
+        ),
+        (
+            ["load", "in.bin", "--binary", "--seg", "B800"],
+            "load --binary requires --seg and --offset",
+            ("--binary", "--seg", "--offset"),
+        ),
+        (
+            ["load", "in.bin", "--binary", "--offset", "0"],
+            "load --binary requires --seg and --offset",
+            ("--binary", "--seg", "--offset"),
+        ),
+        (
+            ["load", "in.bin", "--seg", "B800"],
+            "--seg and --offset require --binary",
+            ("--binary", "--seg", "--offset"),
+        ),
+        (
+            ["load", "in.bin", "--offset", "0"],
+            "--seg and --offset require --binary",
+            ("--binary", "--seg", "--offset"),
         ),
         (
             ["save", "-i", "bad.txt", "-o", "out.txt"],
@@ -519,6 +545,76 @@ def test_cli_errors_print_full_help(
         assert option in captured.err
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("0", 0),
+        ("b800", 0xB800),
+        ("B800", 0xB800),
+        ("0xB800", 0xB800),
+        ("0Xb800", 0xB800),
+        ("FFFF", 0xFFFF),
+    ],
+)
+def test_cli_load_parses_hex_segment(text: str, expected: int) -> None:
+    """--seg accepts hexadecimal digits with optional 0x prefix."""
+    args = build_parser().parse_args([
+        "load", "in.bin", "--binary", "--seg", text, "--offset", "0",
+    ])
+    assert args.seg == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("0", 0),
+        ("00010", 10),
+        ("256", 256),
+        ("65535", 65535),
+    ],
+)
+def test_cli_load_parses_decimal_offset(text: str, expected: int) -> None:
+    """--offset accepts decimal digits only."""
+    args = build_parser().parse_args([
+        "load", "in.bin", "--binary", "--seg", "B800", "--offset", text,
+    ])
+    assert args.offset == expected
+
+
+@pytest.mark.parametrize(
+    ("option", "value", "message"),
+    [
+        ("--seg", "G800", "expected hexadecimal 0..FFFF"),
+        ("--seg", "10000", "expected hexadecimal 0..FFFF"),
+        ("--seg", "&HB800", "expected hexadecimal 0..FFFF"),
+        ("--seg", "1_0", "expected hexadecimal 0..FFFF"),
+        ("--seg", "-1", "expected hexadecimal 0..FFFF"),
+        ("--seg", "0x", "expected hexadecimal 0..FFFF"),
+        ("--offset", "0x10", "expected decimal 0..65535"),
+        ("--offset", "1A", "expected decimal 0..65535"),
+        ("--offset", "1_0", "expected decimal 0..65535"),
+        ("--offset", "+1", "expected decimal 0..65535"),
+        ("--offset", "-1", "expected decimal 0..65535"),
+        ("--offset", "65536", "expected decimal 0..65535"),
+    ],
+)
+def test_cli_load_rejects_bad_address_syntax(
+    capsys, option: str, value: str, message: str
+) -> None:
+    """Each address option enforces its base, character set, and range."""
+    argv = ["load", "in.bin", "--binary"]
+    if option == "--seg":
+        argv.extend(["--seg", value, "--offset", "0"])
+    else:
+        argv.extend(["--seg", "B800", "--offset", value])
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert message in err
+    assert f"argument {option}:" in err
+
+
 def test_cli_save_payload_prompt() -> None:
     """--payload overrides generated SAVE prompts and ends with Enter."""
     parser = build_parser()
@@ -539,6 +635,83 @@ def test_cli_save_payload_prompt() -> None:
     assert _save_prompt(parser.parse_args([
         "save", "--payload", command + "\n", "-o", "out",
     ])) == command + "\n"
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (
+            ["load", "prog.bas"],
+            'LOAD "CAS1:"\n',
+        ),
+        (
+            ["load", "screen.bin", "--binary", "--seg", "b800",
+             "--offset", "256"],
+            'DEF SEG=&HB800\nBLOAD "CAS1:",256\n',
+        ),
+    ],
+)
+def test_load_prompt(argv: list[str], expected: str) -> None:
+    """Binary load sets the segment and uses the BLOAD command."""
+    assert _load_prompt(build_parser().parse_args(argv)) == expected
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (
+            ["load", "prog.bas"],
+            'LOAD "CAS1:"\n',
+        ),
+        (
+            ["load", "screen.bin", "--binary", "--seg", "B800",
+             "--offset", "256"],
+            'DEF SEG=&HB800\nBLOAD "CAS1:",256\n',
+        ),
+    ],
+)
+def test_open_tx_sink_sends_load_prompt_before_live_audio(
+    monkeypatch, argv: list[str], expected: str
+) -> None:
+    """The sink sends the prompt, settles, then transmits the audio."""
+    events = []
+
+    class FakeEmulator:
+        def connect(self) -> None:
+            events.append(("connect",))
+
+        def send_text(self, text: str) -> None:
+            events.append(("send", text))
+
+        def close(self) -> None:
+            events.append(("close",))
+
+    class FakeRadio:
+        def __init__(self, tx_pin: int) -> None:
+            self.pi = None
+            events.append(("radio", tx_pin))
+
+        def transmit(self, segments) -> None:
+            events.append(("transmit", segments))
+
+    monkeypatch.setattr("pcjr.ir.emulator.PCjrEmulator", FakeEmulator)
+    monkeypatch.setattr("pcjr.cassette.transport.PigpioRadio", FakeRadio)
+    monkeypatch.setattr(
+        "pcjr.session.sleep", lambda seconds: events.append(("sleep", seconds))
+    )
+    args = build_parser().parse_args(argv)
+    segments = object()
+
+    open_tx_sink(args)(segments)
+
+    assert events == [
+        ("connect",),
+        ("radio", args.tx_pin),
+        ("send", expected),
+        ("sleep", 0.5),
+        ("transmit", segments),
+        ("close",),
+    ]
 
 
 def test_cli_load_frames_ascii_bodies_separately(monkeypatch) -> None:
@@ -620,26 +793,48 @@ def test_cli_load_normalizes_ascii_line_endings(
 def test_cli_load_chains_binary_bodies(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """Binary load chains data bodies into one burst after the header."""
-    blob = bytes(range(256)) * 3
+    """Binary load chains chunks and records the BLOAD address in the header."""
+    blob = bytes(range(256)) * 16
     source = tmp_path / "blob.bin"
     source.write_bytes(blob)
     captured = []
     monkeypatch.setattr("pcjr.session.open_tx_sink", lambda args: captured.append)
 
-    assert main(["load", str(source), "--binary", "--name", "BIN"]) == 0
+    assert main([
+        "load", str(source), "--binary", "--seg", "b800",
+        "--offset", "256", "--name", "BIN",
+    ]) == 0
 
     assert len(captured) == 1
     segments = captured[0]
     assert len(segments) == 2
     assert [
         len(list(decode_burst(segment))) for segment in segments
-    ] == [1, 3]
+    ] == [1, 16]
     result = assemble_file(
         block
         for segment in segments
         for block in decode_burst(segment)
     )
     assert result["header"]["kind"] == KIND_BINARY
+    assert result["header"]["size"] == len(blob)
+    assert result["header"]["seg"] == 0xB800
+    assert result["header"]["offset"] == 256
     assert result["payload"] == blob
     assert result["flags"] == []
+
+
+def test_cli_load_rejects_binary_payload_over_16_bit_size(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """A payload too large for the header is rejected before transmission."""
+    source = tmp_path / "huge.bin"
+    source.write_bytes(b"\x00" * 65536)
+    captured = []
+    monkeypatch.setattr("pcjr.session.open_tx_sink", lambda args: captured.append)
+
+    assert main([
+        "load", str(source), "--binary", "--seg", "B800", "--offset", "0",
+    ]) == 1
+    assert captured == []
+    assert "65535" in capsys.readouterr().err

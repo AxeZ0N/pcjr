@@ -22,7 +22,6 @@ from ..cassette.modem import edges_to_bits
 from ..waveform.raw import raw_ticks_to_deltas
 
 _PROMPT_SETTLE_S = 0.5
-_LOAD_PROMPT = 'LOAD "CAS1:"\n'
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +35,16 @@ def _save_prompt(args) -> str:
         return prompt
     suffix = "" if args.mode == "token" else f", {args.mode}"
     return f'SAVE "{args.name}"{suffix}\n'
+
+
+def _load_prompt(args) -> str:
+    """Return the BASIC text to type for live load transmission."""
+    if not args.binary:
+        return 'LOAD "CAS1:"\n'
+    return (
+        f"DEF SEG=&H{args.seg:04X}\n"
+        f'BLOAD "CAS1:",{args.offset}\n'
+    )
 
 
 def open_edge_source(args) -> Iterator[int]:
@@ -97,9 +106,12 @@ def open_tx_sink(args) -> Callable[[Iterable[TxSegment]], None]:
                 "open_tx_sink radio ready connected=%r",
                 getattr(radio.pi, "connected", None),
             )
-            logger.info("load: sending LOAD prompt")
-            logger.debug("open_tx_sink send LOAD prompt")
-            emu.send_text(_LOAD_PROMPT)
+            prompt = _load_prompt(args)
+            logger.info(
+                "load: sending %s prompt", "BLOAD" if args.binary else "LOAD"
+            )
+            logger.debug("open_tx_sink prompt=%r", prompt)
+            emu.send_text(prompt)
             logger.debug("open_tx_sink settle_s=%s", _PROMPT_SETTLE_S)
             sleep(_PROMPT_SETTLE_S)
             logger.info("load: transmitting encoded cassette audio")
@@ -153,12 +165,18 @@ def cmd_load(args) -> None:
         data = data.replace(b"\r\n", b"\r").replace(b"\n", b"\r")
     name = args.name or Path(args.input).stem
     logger.debug(
-        "cmd_load input=%s bytes=%d name=%r binary=%r",
-        args.input, len(data), name, args.binary,
+        "cmd_load input=%s bytes=%d name=%r binary=%r seg=%r offset=%r",
+        args.input, len(data), name, args.binary, args.seg, args.offset,
     )
     if args.binary:
+        if len(data) > 0xFFFF:
+            raise ValueError(
+                "binary load payload exceeds 65535-byte header limit"
+            )
         kind = KIND_BINARY
-        header = build_header(name, kind, size=len(data))
+        header = build_header(
+            name, kind, size=len(data), seg=args.seg, offset=args.offset
+        )
     else:
         kind = KIND_ASCII
         header = build_header(name, kind)
