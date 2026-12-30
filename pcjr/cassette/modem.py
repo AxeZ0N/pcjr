@@ -72,3 +72,21 @@ def bits_to_pulses(bits: Bits) -> list[tuple[int, int]]:
         half_us = ONE_HALF_US if bit else ZERO_HALF_US
         pulses.extend(((1, half_us), (0, half_us)))
     return pulses
+
+
+def bits_duration_us(bits: Bits) -> int:
+    """Return FSK air time in microseconds for a bit string."""
+    ones = bits.count(1)
+    return 2 * (
+        ones * ONE_HALF_US + (len(bits) - ones) * ZERO_HALF_US
+    )
+
+
+def segments_duration_us(segments: Iterable[Bits]) -> int:
+    """Return total air time including gaps between burst segments."""
+    total = 0
+    for index, segment in enumerate(segments):
+        if index:
+            total += TX_GAP_US
+        total += bits_duration_us(segment)
+    return total

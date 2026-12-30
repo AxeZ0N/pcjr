@@ -18,7 +18,7 @@ from ..cassette.framing import (
     decode_burst,
     encode_blocks,
 )
-from ..cassette.modem import edges_to_bits
+from ..cassette.modem import edges_to_bits, segments_duration_us
 from ..waveform.raw import raw_ticks_to_deltas
 
 _PROMPT_SETTLE_S = 0.5
@@ -197,6 +197,10 @@ def cmd_load(args) -> None:
     )
     segments = list(encode_blocks(groups))
     logger.info("load: encoded %d segment(s)", len(segments))
+    logger.info(
+        "load: estimated transmit time %.3f s",
+        segments_duration_us(segments) / 1_000_000,
+    )
     open_tx_sink(args)(segments)
     logger.info("load: done")
     logger.debug("cmd_load done")

@@ -24,10 +24,13 @@ from pcjr.cassette.framing import (
 from pcjr.cassette.modem import (
     GAP_US,
     ONE_HALF_US,
+    TX_GAP_US,
     ZERO_HALF_US,
+    bits_duration_us,
     bits_to_pulses,
     classify_half_bit,
     edges_to_bits,
+    segments_duration_us,
 )
 from pcjr.cli import _save_prompt, build_parser, main
 from pcjr.session import _load_prompt, open_tx_sink
@@ -449,6 +452,40 @@ def test_cli_default_info_logging(tmp_path: Path, capsys) -> None:
     assert "save: decoded" in captured.err
     assert "save: wrote" in captured.err
     assert "DEBUG" not in captured.err
+
+
+def test_segment_duration_includes_inter_burst_gaps() -> None:
+    """TX estimate sums bit air times and one gap between segments."""
+    assert bits_duration_us(Bits("0b0")) == 2 * ZERO_HALF_US
+    assert bits_duration_us(Bits("0b1")) == 2 * ONE_HALF_US
+    assert bits_duration_us(Bits("0b101")) == (
+        2 * ONE_HALF_US * 2 + 2 * ZERO_HALF_US
+    )
+    assert segments_duration_us([]) == 0
+    assert segments_duration_us([Bits("0b1")]) == 2 * ONE_HALF_US
+    assert segments_duration_us([Bits("0b1"), Bits("0b0")]) == (
+        2 * ONE_HALF_US + TX_GAP_US + 2 * ZERO_HALF_US
+    )
+
+
+def test_cli_load_logs_estimated_transmit_time(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """Default load output reports the estimated cassette audio duration."""
+    source = tmp_path / "blob.bin"
+    source.write_bytes(bytes(range(256)) * 16)
+    captured = []
+    monkeypatch.setattr("pcjr.session.open_tx_sink", lambda args: captured.append)
+
+    assert main([
+        "load", str(source), "--binary", "--seg", "b800", "--offset", "0",
+    ]) == 0
+
+    expected = segments_duration_us(captured[0]) / 1_000_000
+    err = capsys.readouterr().err
+    assert "INFO" in err
+    assert f"load: estimated transmit time {expected:.3f} s" in err
+    assert "DEBUG" not in err
 
 
 def test_cli_help_includes_subcommand_options(capsys) -> None:
