@@ -49,6 +49,10 @@ codec code is importable/testable without a running `pigpiod`.
 
 ## Usage
 
+For live hardware work on the PCjr control box—SSH access, IR typing,
+cassette loading, and failure recovery—see
+[`docs/research/pcjrduino-command-guide.md`](docs/research/pcjrduino-command-guide.md).
+
 Cassette tools (installed as `pcjr-cassio`):
 
 ```bash
@@ -92,6 +96,8 @@ The suite runs without hardware; pigpio calls are faked.
 ## Research notes
 
 - `docs/research/README.md` — index of cassette and IR documents.
+- `docs/research/pcjrduino-command-guide.md` — live control-box commands,
+  SSH quoting, and known connection/recovery issues.
 - `docs/research/cassette/` — cassette I/O engineering report, source
   directory, trailer deep-dive, facts, roadmap, fixture manifest, sessions.
 - `docs/research/ir/` — IR lab facts, protocol/ASCII anchors, journals.

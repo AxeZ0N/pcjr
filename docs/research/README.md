@@ -5,6 +5,12 @@ separate lab repositories. The code that implements the verified subset
 lives in the `pcjr` package; these documents preserve the measurements,
 sources, and open questions behind it.
 
+## PCjr control box
+
+- [`pcjrduino-command-guide.md`](pcjrduino-command-guide.md) — practical
+  SSH, IR keyboard, cassette, and failure-recovery commands for driving the
+  PCjr from the Pi control box.
+
 ## Cassette (`cassette/`)
 
 Harvested from the `pcjr-cassio-lab` line of work.

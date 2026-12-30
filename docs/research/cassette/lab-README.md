@@ -2,6 +2,8 @@
 
 Raspberry Pi <-> IBM PCjr cassette I/O. Active CLI work lives in `cassio/`; legacy single-block scripts live in `archive/` and are the only consumers of `golden/*`.
 
+For current control-box SSH access, `pcjr-ir`/`pcjr-cassio` invocations, and recovery from a stuck PCjr, see [`../pcjrduino-command-guide.md`](../pcjrduino-command-guide.md).
+
 - Active suite: `cassio/` at `614614a` (202 OK, 4 skipped) — see `cassio/README.md`, `cassio/PLAN.md`, and `ROADMAP.md`.
 - Active fixture evidence: `fixtures/` (exclusively for `cassio`; any overlap with `golden/*` is coincidental) — see `fixtures/README.md` and `fixtures/MANIFEST.md`.
 - Churning / scratch captures: `a_b_tests/`.

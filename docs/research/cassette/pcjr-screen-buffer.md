@@ -4,6 +4,9 @@ Documentary findings on how the PCjr display works and what the available
 sources say about loading memory images into screen RAM. These are corpus
 findings, not yet a record of live hardware observations. Citation IDs in
 brackets refer to the source index used by the local `pcjr-rag` corpus.
+For the SSH/IR/cassette commands used to run hardware checks and recover
+the control box, see
+[`../pcjrduino-command-guide.md`](../pcjrduino-command-guide.md).
 
 ## Key findings
 
@@ -205,9 +208,10 @@ The documented generic BASIC rules are:
 The generic disk BASIC discussion also describes a seven-byte BSAVE memory
 header. That is not evidence that the PCjr cassette wrapper requires an
 extra seven-byte header inside the payload: the cassette format has its
-own header block carrying kind, size, segment, and offset. The PCjr-specific
-relationship between the cassette header and BLOAD destination remains
-unverified.
+own header block carrying kind, size, segment, and offset. The corpus does
+not establish the PCjr-specific relationship between the cassette header
+and BLOAD destination; the hardware test below shows that an explicit
+BLOAD offset overrides the header's segment and offset.
 
 Direct-mode cassette BLOAD can print skipped/found filename messages on the
 display; those messages are suppressed when BLOAD runs from a BASIC program.
@@ -216,8 +220,11 @@ cells in a freshly loaded screen image. `[basic:000045–000048, pp. 29–30]`
 
 Sending the same address in both the BLOAD command and cassette header, as
 the current `pcjr-cassio --binary` implementation does, avoids having to
-choose between them for normal use. A mismatched-address experiment is still
-needed to establish which one PCjr cassette BLOAD actually follows.
+choose between them for normal use. Hardware tests found that an explicit
+`BLOAD` offset uses the command's `DEF SEG` segment and offset, ignoring the
+cassette header's segment/offset fields; an omitted offset uses the
+cassette header's segment and offset. The header supplies the payload size
+in both cases; see the hardware observations below.
 
 ## Practical testing implications
 
@@ -274,6 +281,55 @@ documentary findings above.
 - The default display after the reset sequence is white text on a black
   background, matching ordinary typed BASIC text. A white-on-black pattern
   therefore does not by itself prove attribute-byte placement.
+- BLOAD writes visibly to the screen while the cassette data is being
+  received. A 16-row image appeared progressively from left to right and
+  top to bottom, 40 characters per line.
+- BLOAD offsets are zero-based byte offsets. In 40-column text, offset 1200
+  started at row 16, column 1; 1202 shifted the image one character cell to
+  the right; 1280 shifted it one row down.
+- BLOAD honors the header's payload size. An 80-byte image wrote one
+  80-byte row; it did not write the 176 bytes used to pad the cassette
+  block to 256 bytes.
+- Direct-mode BLOAD displayed the typed commands and a cassette message
+  naming the `.M` file. After the load returned to BASIC, `Ok` overwrote the
+  first three cells of the loaded row at the cursor position. The rest of
+  the loaded region remained intact, confirming that BASIC repaints only
+  affected cells.
+- Program-mode BLOAD produced no cassette message, `Ok`, or prompt. A
+  program looping after BLOAD preserved the full image; the progressive
+  fill was visible throughout playback.
+- Loading a byte-sequence image into the non-displayed next text page at
+  offset 2048 produced no visible screen change. `PEEK` read back the
+  expected `0, 1, 2, 128, 255`, confirming byte-exact loading at the
+  explicit segment and offset.
+- Mismatched-address test: header `B810:3072`, payload size 4, bytes
+  `17, 34, 51, 68`; command `DEF SEG=&HB800` + `BLOAD "CAS1:",2048`.
+  Four candidate locations in the non-displayed pages were prefilled with
+  distinct sentinels (`2048`→170, `2304`→187, `3072`→204, `3328`→221).
+  After loading, `PEEK` read `17, 34, 51, 68` at 2048..2051 while 2304,
+  3072, and 3328 still held their sentinels. The explicit command segment
+  and offset therefore control the destination; the cassette header
+  segment and offset do not override them (the header still supplies the
+  payload size, as above).
+- Omitted-offset test: header `BA00:3072`, payload size 4, bytes
+  `17, 34, 51, 68`; command `DEF SEG=&HB900` + `BLOAD "CAS1:"` with no
+  offset. Four candidates in `B800`-relative non-displayed memory were
+  prefilled: 4096→11, 7168→22, 8192→33, 11264→44. Reading with
+  `DEF SEG=&HB800` after the load showed `17, 34, 51, 68` at 11264..11267
+  (physical `BA00:3072`), while 4096, 7168, and 8192 kept their sentinels.
+  Thus the omitted offset uses both the header segment and header offset,
+  not the current `DEF SEG`. The first readback was shifted because it did
+  not restore `DEF SEG=&HB800` after the `DEF SEG=&HB900` command.
+- Paging shadows after `WIDTH 40 : CLS : SCREEN 0`: `DEF SEG=&H40` read
+  `PAGDAT=63` (`3Fh`: CRT page 7, CPU page 7, text address mode),
+  `CRT_START=0`, `CRT_LEN=2048`, `ACTIVE_PAGE=0`, and `CRT_MODE` 0/1
+  (40-column text).
+- Visual-page switch: `PAGE1` was written into the second 2K text page at
+  `B800` offset 3168 while page 0 displayed `PAGE0`. `SCREEN ,,1,1`
+  displayed `PAGE1` and the shadows read `PAGDAT=63`, `CRT_START=2048`,
+  `CRT_LEN=2048`, `ACTIVE_PAGE=1`. The switch therefore changes
+  `CRT_START` within the same 16K bank; it did not change the CRT/CPU page
+  register.
 
 ## Hardware audit checklist (5+1, pared down)
 
@@ -281,23 +337,42 @@ documentary findings above.
   `B800` appear on the active screen at the expected cell, and what are the
   actual mode, width, page mapping, and `CRT_START`?
   - Confirmed: direct POKE is visible; 40-column mode is active; grouped
-    writes at 80-byte intervals occupy consecutive rows. Page registers and
-    `CRT_START` have not been read separately, but the default mapping is
-    displaying these writes at the expected offsets.
+    writes at 80-byte intervals occupy consecutive rows. Read separately
+    from BIOS shadows: `PAGDAT=3Fh` (CRT page 7, CPU page 7), `CRT_START=0`,
+    `CRT_LEN=2048`, `ACTIVE_PAGE=0`. `SCREEN ,,1,1` displayed the
+    prewritten page 1 and set `CRT_START=2048`, `ACTIVE_PAGE=1` with
+    `PAGDAT` still `3Fh`.
 - [ ] **Full-page text write:** Does a full character/attribute image at
   `B800:0` land correctly, and does the display reveal progressive writes
   or an apparent single update?
-- [ ] **Direct-mode BLOAD:** What cassette messages, prompt, `Ok`, or cursor
+  - Progressive row-by-row writes are confirmed over rows 10–25, so the
+    second part is answered: the display updates progressively rather than
+    appearing as a single update. A complete image starting at offset 0 has
+    not yet been tested.
+- [x] **Direct-mode BLOAD:** What cassette messages, prompt, `Ok`, or cursor
   effects appear before, during, and after BLOAD, and do any of them alter
   the final image in RAM or only on the display?
-- [ ] **Program-mode BLOAD:** Does running BLOAD from a BASIC program that
+  - Confirmed: the commands and a `<name> .M found.` message appear;
+    returning to direct mode prints `Ok` and overwrites the cells at the
+    cursor (three cells in this run). The cursor remained over the next
+    loaded row without further writes.
+- [x] **Program-mode BLOAD:** Does running BLOAD from a BASIC program that
   stays running suppress status messages and preserve the complete final
   image?
-- [ ] **Nonzero offset:** Does a row-sized image at offset 80 (row 2,
-  column 1 in 40-column text) land at the calculated position without
-  changing neighboring cells? POKE has confirmed the 80-byte geometry;
-  BLOAD has not yet been observed at a nonzero offset.
-- [ ] **Non-display correctness (+1):** Does an image loaded into a reserved
+  - Confirmed: no cassette message, `Ok`, or prompt appeared, and the
+    looping program preserved the full image while writes progressed
+    left-to-right and top-to-bottom.
+- [x] **Nonzero offset:** Does a row-sized image at a nonzero offset land at
+  the calculated position without changing neighboring cells?
+  - Confirmed with byte offsets 1200, 1202, and 1280: 1200 is row 16,
+    column 1, 1202 shifts one cell right, and 1280 shifts one row down.
+- [x] **Non-display correctness (+1):** Does an image loaded into a reserved
   non-display buffer read back byte-identical using an explicit
-  segment/offset? After that is established, does a mismatched cassette
-  header versus BLOAD command reveal which address the PCjr follows?
+  segment/offset?
+  - Confirmed on the non-displayed next text page at offset 2048; PEEK
+    returned `0, 1, 2, 128, 255` as loaded. The mismatched-address test
+    confirmed that an explicit BLOAD segment/offset controls the
+    destination; header `B810:3072` and command `B800:2048` wrote at 2048,
+    not 2304/3072/3328. The omitted-offset test confirmed that
+    `BLOAD "CAS1:"` uses the header segment and offset (`BA00:3072` wrote
+    at B800-relative 11264).

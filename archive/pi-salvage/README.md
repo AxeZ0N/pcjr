@@ -4,6 +4,9 @@ Files copied from the Raspberry Pi snapshot that were unique or modified
 relative to the local repos. Sources are under the consolidation
 workspace `backup/pi/` and `salvage/pi/`.
 
+For current PCjrduino/Pi access and hardware command syntax, see
+[`../../docs/research/pcjrduino-command-guide.md`](../../docs/research/pcjrduino-command-guide.md).
+
 - `loose/` — `pcjr_ir_suite.py`, `dense_trials.txt`, `pycjr_tests.zip`,
   `README_pycjr.txt`, and `research/raw_ir/` (PCjr raw IR front-end notes
   and ASM/BAS probe files).

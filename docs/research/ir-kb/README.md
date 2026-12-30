@@ -89,6 +89,8 @@ The library `pcjr_type/pcjr_type.h` (from the original J.B. Langston project) 
 
 The PCjr wireless keyboard uses **biphase Manchester encoding** at 440 µs per bit with odd parity. The complete protocol specification is in [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
+For the Pi control box (`pcjrduino`), SSH, IR keyboard CLI, and cassette-load commands, see [`../pcjrduino-command-guide.md`](../pcjrduino-command-guide.md).
+
 The reverse‑engineering effort is chronicled in [`docs/DEVLOG.md`](docs/DEVLOG.md) – including the critical discovery that community “pulse‑distance” code was incorrect, and the original IBM Technical Reference was right all along.
 
 Key lessons learned during development are collected in [`docs/LESSONS.md`](docs/LESSONS.md) – essential reading if you plan to modify the firmware or adapt it to other clone boards.

@@ -4,6 +4,9 @@ PCjr machine-code bridge and Pi-driven IR keyboard link. This README is
 a pointer to the living layout; hard values live in `facts.md`, skills
 live in `bds/`, narrative lives in `sessions/`.
 
+For control-box SSH, `pcjr-ir` typing, and recovery commands, see
+[`../pcjrduino-command-guide.md`](../pcjrduino-command-guide.md).
+
 ## Layout
 
 | Path | What it is |
